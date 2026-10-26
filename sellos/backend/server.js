@@ -9,7 +9,7 @@
  * 2. Gestionar la creación de pagos con MercadoPago.
  * 3. Recibir notificaciones (webhooks) de MercadoPago.
  * 4. Guardar pedidos confirmados en el sistema de archivos.
- * 5. Enviar correos transaccionales (confirmación, cotización) con SendGrid.
+ * 5. Enviar correos transaccionales (confirmación, cotización) con Brevo (SendGrid como respaldo).
  * 6. Manejar la subida de archivos (logos) para cotizaciones con Multer.
  */
 
@@ -21,7 +21,7 @@ import cors from "cors"; // Middleware para habilitar el Cross-Origin Resource S
 import fs from "fs"; // Módulo nativo de Node.js para interactuar con el sistema de archivos (leer/escribir archivos).
 import dotenv from "dotenv"; // Para cargar variables de entorno (claves secretas) desde un archivo .env.
 import { MercadoPagoConfig, Preference, Payment } from "mercadopago"; // SDK de MercadoPago para procesar pagos.
-import sgMail from "@sendgrid/mail"; // SDK de SendGrid para enviar correos electrónicos transaccionales.
+import { sendEmail, isEmailConfigured } from "./mailer.js"; // Envío de correos transaccionales (Brevo, con SendGrid de respaldo).
 // --- ¡NUEVO! Importamos Multer ---
 import multer from "multer"; // Middleware para manejar la subida de archivos (ej. logos de clientes).
 
@@ -67,7 +67,7 @@ const corsOptions = {
 // ==============================================================================
 /**
  * Envía un correo de confirmación de pedido tanto al cliente como al email del negocio.
- * Utiliza SendGrid y una plantilla HTML compleja para formatear los detalles del pedido.
+ * Utiliza el módulo `mailer.js` y una plantilla HTML compleja para formatear los detalles del pedido.
  *
  * @param {object} params - Objeto con los datos del pedido.
  * @param {object} params.buyer - Información del comprador (email, nombre, teléfono).
@@ -76,27 +76,21 @@ const corsOptions = {
  * @param {string} params.deliveryMethod - "shipping" (envío) o "pickup" (retiro).
  * @param {object} params.address - Dirección de envío (si aplica).
  * @param {string} params.externalReference - ID único del pedido (ej. SP-123456789).
+ * @param {object} [options]
+ * @param {string} [options.provider] - Fuerza "brevo" o "sendgrid" (solo para pruebas).
+ * @returns {Promise<string|null>} El proveedor que envió el correo, o null si falló.
  */
-async function sendConfirmationEmail({
-  buyer,
-  cart,
-  total,
-  deliveryMethod,
-  address,
-  externalReference,
-}) {
-  // Verificación de seguridad: comprueba que las claves de SendGrid estén cargadas.
-  if (!process.env.SENDGRID_API_KEY || !process.env.EMAIL_FROM) {
+async function sendConfirmationEmail(
+  { buyer, cart, total, deliveryMethod, address, externalReference },
+  { provider } = {}
+) {
+  // Verificación de seguridad: comprueba que haya un proveedor y un remitente configurados.
+  if (!isEmailConfigured() || !process.env.EMAIL_FROM) {
     console.error(
-      "❌ Credenciales de SendGrid (SENDGRID_API_KEY o EMAIL_FROM) no configuradas en el archivo .env"
+      "❌ Credenciales de email (BREVO_API_KEY / SENDGRID_API_KEY o EMAIL_FROM) no configuradas en el archivo .env"
     );
-    return; // Detiene la ejecución si faltan claves.
+    return null; // Detiene la ejecución si faltan claves.
   }
-
-  // --- ¡CORRECCIÓN! LA LÓGICA DE EMAIL AHORA ESTÁ DENTRO DE LA FUNCIÓN ---
-
-  // Inicializa la API de SendGrid con la clave.
-  sgMail.setApiKey(process.env.SENDGRID_API_KEY);
 
   // Genera el HTML para la lista de productos en el carrito.
   const cartHtml = cart
@@ -290,7 +284,7 @@ async function sendConfirmationEmail({
     </html>
   `;
 
-  // Construye el objeto de mensaje para la API de SendGrid.
+  // Construye el objeto de mensaje (formato neutro, ver mailer.js).
   const msg = {
     to: [buyer?.email, process.env.EMAIL_FROM].filter(Boolean), // Envía al cliente Y al admin (filtrando valores nulos si el email del comprador no existe).
     from: {
@@ -303,16 +297,17 @@ async function sendConfirmationEmail({
 
   // Bloque try/catch para el envío real del correo.
   try {
-    await sgMail.send(msg);
+    const usedProvider = await sendEmail(msg, { provider });
     console.log(
-      `✅ Correo de confirmación enviado via SendGrid para el pedido ${externalReference}.`
+      `✅ Correo de confirmación enviado para el pedido ${externalReference}.`
     );
+    return usedProvider;
   } catch (error) {
-    console.error("❌ Error al enviar correo con SendGrid:", error);
-    if (error.response) {
-      // Si SendGrid devuelve un error detallado, lo mostramos.
-      console.error(error.response.body);
-    }
+    console.error(
+      `❌ No se pudo enviar el correo de confirmación del pedido ${externalReference}:`,
+      error.message
+    );
+    return null;
   }
 }
 
@@ -341,11 +336,10 @@ async function sendBudgetRequestEmail({
   logoFileName,
 }) {
   // Verificación de credenciales.
-  if (!process.env.SENDGRID_API_KEY || !process.env.EMAIL_FROM) {
-    console.error("❌ Credenciales de SendGrid no configuradas.");
+  if (!isEmailConfigured() || !process.env.EMAIL_FROM) {
+    console.error("❌ Credenciales de email no configuradas.");
     return;
   }
-  sgMail.setApiKey(process.env.SENDGRID_API_KEY);
 
   // Formatea los detalles de personalización para el cuerpo del correo.
   const customizationHtml = customization
@@ -375,7 +369,7 @@ async function sendBudgetRequestEmail({
     <p><strong>Teléfono:</strong> ${buyer.phone}</p>
   `;
 
-  // Prepara el archivo adjunto para SendGrid.
+  // Prepara el archivo adjunto (mailer.js lo adapta a cada proveedor).
   let attachments = [];
   if (logoBuffer && logoFileName) {
     attachments.push({
@@ -386,7 +380,7 @@ async function sendBudgetRequestEmail({
     });
   }
 
-  // Construye el mensaje para SendGrid.
+  // Construye el mensaje (formato neutro, ver mailer.js).
   const msg = {
     to: process.env.EMAIL_FROM, // Se envía solo al correo del negocio.
     from: {
@@ -441,13 +435,12 @@ async function sendBudgetRequestEmail({
 
   // Envío del correo.
   try {
-    await sgMail.send(msg);
+    await sendEmail(msg);
     console.log(
       `✅ Correo de solicitud de presupuesto enviado para ${product.name}.`
     );
   } catch (error) {
-    console.error("❌ Error al enviar correo de presupuesto:", error);
-    if (error.response) console.error(error.response.body);
+    console.error("❌ Error al enviar correo de presupuesto:", error.message);
   }
 }
 
@@ -737,6 +730,7 @@ router.get("/order/:orderId", (req, res) => {
  * @access  Desarrollo
  * @middleware express.json()
  * @body    {object} Payload simulado de una orden (requiere cart, buyer, total, etc.).
+ * @query   {string} [provider] - Opcional: "brevo" o "sendgrid" para forzar el proveedor.
  */
 router.post("/send-email", express.json(), async (req, res) => {
   try {
@@ -745,10 +739,19 @@ router.post("/send-email", express.json(), async (req, res) => {
     if (!payload.externalReference) {
       payload.externalReference = `TEST-${Date.now()}`;
     }
-    await sendConfirmationEmail(payload);
-    res
-      .status(200)
-      .json({ success: true, message: "Correo de prueba enviado." });
+    const usedProvider = await sendConfirmationEmail(payload, {
+      provider: req.query.provider,
+    });
+    if (!usedProvider) {
+      return res.status(500).json({
+        success: false,
+        error: "No se pudo enviar el correo de prueba (revisar logs).",
+      });
+    }
+    res.status(200).json({
+      success: true,
+      message: `Correo de prueba enviado via ${usedProvider}.`,
+    });
   } catch (error) {
     console.error("Error enviando correo de prueba:", error);
     res.status(500).json({ success: false, error: error.message });

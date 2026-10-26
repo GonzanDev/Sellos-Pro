@@ -5,7 +5,7 @@
   <br />
   Construido con <strong>React.js</strong> en el frontend y <strong>Node.js/Express</strong> en el backend.
   <br />
-  Integrado completamente con <strong>MercadoPago</strong> para pagos y <strong>SendGrid</strong> para correos transaccionales.
+  Integrado completamente con <strong>MercadoPago</strong> para pagos y <strong>Brevo</strong> para correos transaccionales (SendGrid como respaldo).
 </p>
 
 <p align="center">
@@ -13,6 +13,7 @@
   <img src="https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js" />
   <img src="https://img.shields.io/badge/Express.js-000000?style=for-the-badge&logo=express&logoColor=white" alt="Express.js" />
   <img src="https://img.shields.io/badge/Mercado_Pago-009EE3?style=for-the-badge&logo=mercado-pago&logoColor=white" alt="Mercado Pago" />
+  <img src="https://img.shields.io/badge/Brevo-0B996E?style=for-the-badge&logo=brevo&logoColor=white" alt="Brevo" />
   <img src="https://img.shields.io/badge/SendGrid-1A1A1A?style=for-the-badge&logo=sendgrid&logoColor=00A0DB" alt="SendGrid" />
   <img src="https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
 </p>
@@ -26,7 +27,7 @@
 1.  **Productos Estándar (Automáticos, Escolares):** El cliente personaliza el producto directamente en la página (texto, color, fuente, etc.) y lo añade al carrito.
 2.  **Productos de Cotización (Kits con Logo):** El cliente selecciona un tamaño de kit, sube su propio logo y envía una "Solicitud de Presupuesto". El backend recibe esta solicitud (con el logo adjunto) y notifica al administrador por correo para que pueda realizar una cotización manual.
 
-El proyecto gestiona todo el ciclo de vida del pago a través de **MercadoPago**, desde la creación de la preferencia hasta la confirmación final del pedido mediante **Webhooks**. Los pedidos confirmados se guardan localmente en el servidor y se envía un correo de confirmación detallado al cliente y al administrador usando **SendGrid**.
+El proyecto gestiona todo el ciclo de vida del pago a través de **MercadoPago**, desde la creación de la preferencia hasta la confirmación final del pedido mediante **Webhooks**. Los pedidos confirmados se guardan localmente en el servidor y se envía un correo de confirmación detallado al cliente y al administrador usando **Brevo** (con **SendGrid** como respaldo automático).
 
 ## ✨ Características Principales
 
@@ -48,7 +49,7 @@ El proyecto gestiona todo el ciclo de vida del pago a través de **MercadoPago**
 - **Gestión de Pagos:** Integración con la API de MercadoPago para crear preferencias de pago.
 - **Webhooks de MercadoPago:** Un endpoint (`/api/webhook`) que escucha la confirmación de pago (`"type": "payment"`).
 - **Persistencia de Pedidos:** Al recibir un webhook de pago aprobado, el backend guarda un archivo `.json` detallado del pedido en la carpeta `/orders`.
-- **Correos Transaccionales (SendGrid):**
+- **Correos Transaccionales (Brevo, con SendGrid de respaldo):**
   - **Confirmación de Compra:** Al procesar el webhook, envía un email de confirmación detallado (con todos los ítems y personalizaciones) al cliente y al administrador.
   - **Solicitud de Presupuesto:** Maneja un endpoint separado (`/api/request-budget`) que recibe un formulario (`FormData`) con el logo (usando `Multer`) y los datos de contacto, y lo envía por correo al administrador.
 
@@ -67,7 +68,7 @@ El proyecto gestiona todo el ciclo de vida del pago a través de **MercadoPago**
 
 - **Framework:** Node.js, Express
 - **Pagos:** `mercadopago` (SDK Oficial)
-- **Correos:** `@sendgrid/mail` (SDK Oficial)
+- **Correos:** API transaccional de Brevo vía `fetch` (`mailer.js`), con `@sendgrid/mail` como respaldo
 - **Subida de Archivos:** `multer` (para los logos de cotización)
 - **Variables de Entorno:** `dotenv`
 - **CORS:** `cors`
@@ -83,7 +84,8 @@ Para ejecutar este proyecto localmente, necesitarás clonar el repositorio y con
 - Node.js (v18 o superior)
 - npm / yarn / pnpm
 - Una cuenta de [MercadoPago](https://mercadopago.com) (para obtener el Access Token).
-- Una cuenta de [SendGrid](https://sendgrid.com) (para la API Key y un email verificado).
+- Una cuenta de [Brevo](https://www.brevo.com) (plan gratuito: 300 correos/día) con la API Key y el remitente (`EMAIL_FROM`) verificado como *sender*.
+- (Opcional, respaldo) Una cuenta de [SendGrid](https://sendgrid.com) con su API Key.
 - [Ngrok](https://ngrok.com) (o un servicio similar) para exponer tu backend local a internet y poder probar los Webhooks de MercadoPago.
 
 ### 1. Configuración del Backend
@@ -101,10 +103,13 @@ Para ejecutar este proyecto localmente, necesitarás clonar el repositorio y con
     ```ini
     # Claves de la API (¡Secretas!)
     MP_ACCESS_TOKEN=TU_ACCESS_TOKEN_DE_MERCADOPAGO
-    SENDGRID_API_KEY=TU_API_KEY_DE_SENDGRID
+    BREVO_API_KEY=TU_API_KEY_DE_BREVO
+    SENDGRID_API_KEY=TU_API_KEY_DE_SENDGRID   # Opcional: respaldo
 
-    # Configuración de SendGrid
+    # Configuración de correos
     EMAIL_FROM=tu_email_verificado@dominio.com
+    EMAIL_PROVIDER=brevo        # brevo | sendgrid (por defecto: brevo si hay BREVO_API_KEY)
+    EMAIL_FALLBACK=true         # false desactiva el reintento con el otro proveedor
 
     # Configuración del servidor
     PORT=8080
@@ -170,7 +175,7 @@ A continuación se detallan los endpoints clave de la API del backend:
 
 - `POST /api/webhook`:
   - **Descripción:** Endpoint público para recibir notificaciones de MercadoPago.
-  - **Acción:** Si `type` es `payment` y el pago está `approved`, lee la `metadata` del pago, guarda el pedido como `SP-TIMESTAMP.json` en `/orders` y dispara el email de confirmación de SendGrid.
+  - **Acción:** Si `type` es `payment` y el pago está `approved`, lee la `metadata` del pago, guarda el pedido como `SP-TIMESTAMP.json` en `/orders` y dispara el email de confirmación (Brevo, o SendGrid si Brevo falla).
 
 ### Flujo de Cotización
 
