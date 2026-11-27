@@ -25,6 +25,7 @@ export default function FaqPage() {
   return (
     // Contenedor principal de la página con fondo gris claro y padding.
     <div className="bg-gray-50 py-12 sm:py-16">
+      <link rel="canonical" href="https://www.sellospro.com.ar/nosotros" />
       {/* Contenedor centrado y con ancho máximo */}
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Título principal de la página */}

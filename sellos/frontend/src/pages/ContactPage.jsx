@@ -23,6 +23,7 @@ import { MapPin, Phone, Mail, Clock } from "lucide-react"; // Iconos para la inf
 export default function ContactPage() {
   return (
     <div className="bg-gray-50 py-16">
+      <link rel="canonical" href="https://www.sellospro.com.ar/contacto" />
       <div className="max-w-6xl mx-auto px-6">
         {/* Título de la Página */}
         <h1 className="text-3xl font-bold text-center mb-12 text-gray-900">

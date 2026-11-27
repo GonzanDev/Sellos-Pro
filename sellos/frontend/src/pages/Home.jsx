@@ -82,6 +82,7 @@ export default function Home({ showToast }) {
   // --- 4. RENDERIZACIÓN ---
   return (
     <div>
+      <link rel="canonical" href="https://www.sellospro.com.ar/" />
       {/* 1. Renderiza el carrusel principal */}
       <Hero />
 

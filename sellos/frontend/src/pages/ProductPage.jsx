@@ -419,6 +419,7 @@ export default function ProductPage({ showToast }) {
     <div className=" py-6 md:py-6">
       {/* SEO */}
       <title>{pageTitle}</title>
+      <link rel="canonical" href={`https://www.sellospro.com.ar/product/${product.id}`} />
       <meta name="description" content={pageDescription} />
 
       <div className={`max-w-7xl mx-auto px-4 sm:px-6 `}>

@@ -1,3 +1,8 @@
 User-agent: *
 Allow: /
-Sitemap: https://www.google.com/search?q=https://www.sellospro.com.ar/sitemap.xml
+Disallow: /checkout
+Disallow: /success
+Disallow: /failure
+Disallow: /order/
+
+Sitemap: https://www.sellospro.com.ar/sitemap.xml
