@@ -204,6 +204,9 @@ export default function ProductPage({ showToast }) {
   // la vez, para poder mostrarlos todos juntos en vez de uno por toast.
   const validateCustomization = () => {
     const errors = {};
+    // Solo exigimos color si el producto tiene colores para elegir (ej. los
+    // sellos textiles no tienen, y el selector no se renderiza).
+    const needsColor = (product.colors || []).length > 0;
     if (isKit) {
       return errors;
     }
@@ -211,7 +214,8 @@ export default function ProductPage({ showToast }) {
       if (!customization.Nombre) errors.Nombre = "El campo 'Nombre' es obligatorio.";
       if (!customization.Fuente)
         errors.Fuente = "El campo 'Tipo de letra' es obligatorio.";
-      if (!customization.color) errors.color = "Debes seleccionar un color.";
+      if (needsColor && !customization.color)
+        errors.color = "Debes seleccionar un color.";
     }
     if (isCustomizable) {
       const lineKeys = Object.keys(customization).filter((key) =>
@@ -227,10 +231,12 @@ export default function ProductPage({ showToast }) {
       }
       if (!customization.Fuente)
         errors.Fuente = "El campo 'Tipo de letra' es obligatorio.";
-      if (!customization.color) errors.color = "Debes seleccionar un color.";
+      if (needsColor && !customization.color)
+        errors.color = "Debes seleccionar un color.";
     }
     if (isInk) {
-      if (!customization.color) errors.color = "Debes seleccionar un color.";
+      if (needsColor && !customization.color)
+        errors.color = "Debes seleccionar un color.";
     }
     return errors;
   };
